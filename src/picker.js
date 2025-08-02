@@ -4,6 +4,9 @@ import { StyleSheet, View, Text, Platform } from 'react-native';
 import PropTypes from 'prop-types';
 import WheelCurvedPicker from './WheelCurvedPicker';
 
+
+const CYCLE_SIZE = 100;
+
 // const ViewPropTypes = RNViewPropTypes || View.propTypes;
 const PickerItem = WheelCurvedPicker.Item;
 
@@ -36,18 +39,42 @@ export default class Picker extends Component {
     selectedValue: '',
   };
 
+
+
+  getInitialSelectedValue() {
+    const { selectedValue, isCyclic } = this.props;
+    if (Platform.OS === 'ios' && isCyclic) {
+      const MID_DUP = Math.floor(CYCLE_SIZE / 2);
+      return `${selectedValue}::${MID_DUP}`;
+    }
+    return selectedValue;
+  }
+
   state = {
-    selectedValue: this.props.selectedValue,
+    selectedValue: this.getInitialSelectedValue(),
   };
 
   handleChange = (selectedValue) => {
+    let baseValue = selectedValue;
+    if (Platform.OS === 'ios' && this.props.isCyclic && typeof selectedValue === 'string' && selectedValue.includes('::')) {
+      baseValue = selectedValue.split('::')[0];
+    }
     this.setState({ selectedValue });
-    this.props.onValueChange(selectedValue);
+    this.props.onValueChange(baseValue);
   };
 
   componentDidUpdate(prevProps) {
     if (prevProps.selectedValue !== this.props.selectedValue) {
-      this.setState({ selectedValue: this.props.selectedValue });
+
+      let dupIndex = Math.floor(CYCLE_SIZE / 2);
+      if (Platform.OS === 'ios' && this.props.isCyclic && typeof this.state.selectedValue === 'string' && this.state.selectedValue.includes('::')) {
+        const parts = this.state.selectedValue.split('::');
+        dupIndex = parseInt(parts[1], 10);
+      }
+      const newInternal = (Platform.OS === 'ios' && this.props.isCyclic)
+        ? `${this.props.selectedValue}::${dupIndex}`
+        : this.props.selectedValue;
+      this.setState({ selectedValue: newInternal });
     }
   }
 
@@ -66,7 +93,17 @@ export default class Picker extends Component {
   }
 
   render() {
-    const { pickerData, style, ...props } = this.props;
+    const { pickerData, style, isCyclic, ...props } = this.props;
+
+    let effectivePickerData;
+    if (Platform.OS === 'ios' && isCyclic) {
+      effectivePickerData = [];
+      for (let dup = 0; dup < CYCLE_SIZE; dup++) {
+        effectivePickerData.push(...pickerData.map((val) => `${val}::${dup}`));
+      }
+    } else {
+      effectivePickerData = pickerData;
+    }
 
     if(Platform.OS === 'android'){
       //checkDeprecatedProp
@@ -108,24 +145,33 @@ export default class Picker extends Component {
 
     return (
       <WheelCurvedPicker
-        {...(Platform.OS === 'web'? propsForWeb: props)}
+        {...(Platform.OS === 'web' ? propsForWeb : props)}
+        {...(Platform.OS === 'android' ? { isCyclic } : {})}
         style={[styles.picker, style]}
         selectedValue={this.state.selectedValue}
         onValueChange={this.handleChange}
       >
-        {pickerData.map((data, index) => (
-          <PickerItem
-            key={index}
-            value={typeof data.value !== 'undefined' ? data.value : data.toString()}
-            label={typeof data.label !== 'undefined' ? data.label : data.toString()}
-            color={(Platform.OS === 'web'? propsForWeb.textcolor: props.textColor)}
-          />
-        ))}
+        {effectivePickerData.map((data, index) => {
+          const baseLabel = (typeof data === 'string' && data.includes('::')) ? data.split('::')[0] : data.label ?? data.toString();
+          const valueProp = (typeof data === 'string') ? data : data.value;
+          return (
+            <PickerItem
+              key={index}
+              value={valueProp}
+              label={baseLabel.toString()}
+              color={(Platform.OS === 'web' ? propsForWeb.textcolor : props.textColor)}
+            />
+          );
+        })}
       </WheelCurvedPicker>
     );
   }
 
   getValue() {
-    return this.state.selectedValue;
+    const val = this.state.selectedValue;
+    if (Platform.OS === 'ios' && this.props.isCyclic && typeof val === 'string' && val.includes('::')) {
+      return val.split('::')[0];
+    }
+    return val;
   }
 }
